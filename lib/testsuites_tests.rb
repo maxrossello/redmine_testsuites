@@ -4,29 +4,29 @@ require 'redmine/plugin'
 
 module TestsuitesTests
   def self.unit_tests
-    FileList["plugins/*/test/unit/**/*_test.rb"]
+    FileList["plugins/*/test/unit/**/*.rb"]
   end
 
   def self.functional_tests
-    FileList["plugins/*/test/functional/**/*_test.rb"]
+    FileList["plugins/*/test/functional/**/*.rb"]
   end
 
   def self.integration_tests
-    FileList["plugins/*/test/integration/**/*_test.rb"]
+    FileList["plugins/*/test/integration/**/*.rb"]
   end
 
   def self.routing_tests
-    FileList["plugins/*/test/integration/routing/*_test.rb"] + 
+    FileList["plugins/*/test/integration/routing/*.rb"] + 
     FileList["plugins/*/test/integration/api_test/*_routing_test.rb"] + 
-    FileList["plugins/*/test/routing/*_test.rb"]
+    FileList["plugins/*/test/routing/*.rb"]
   end
 
   def self.helper_tests
-    FileList["plugins/*/test/helpers/**/*_test.rb"]
+    FileList["plugins/*/test/helpers/*.rb"]
   end
 
   def self.system_tests
-    FileList["plugins/*/test/system/**/*_test.rb"]
+    FileList["plugins/*/test/system/*.rb"]
   end
 
   def self.all_tests

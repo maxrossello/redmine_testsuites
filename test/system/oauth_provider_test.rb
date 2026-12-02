@@ -46,6 +46,7 @@ class OauthProviderSystemTest < ApplicationSystemTestCase
     app_secret = all(:css, 'p code')[1].text
 
     click_link 'Sign out'
+    assert_current_path '/', :ignore_query => true  # redmine_testsuites
 
     #
     # regular user authorizes the application
