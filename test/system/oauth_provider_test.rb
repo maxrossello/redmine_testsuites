@@ -29,6 +29,8 @@ class OauthProviderSystemTest < ApplicationSystemTestCase
       check 'View Issues'
       click_button 'Create'
 
+      # wait for redirect to complete before checking the page content
+      assert_current_path %r{\A/oauth/applications/\d+\z}
       assert_text "Application created."
     end
 
@@ -84,6 +86,7 @@ class OauthProviderSystemTest < ApplicationSystemTestCase
       click_button 'Authorize'
 
       # wait for redirect to complete before checking the database
+      assert_current_path redirect_uri, ignore_query: true
       find 'p', visible: true, text: /Authorization succeeded/
       assert token.present?
 
