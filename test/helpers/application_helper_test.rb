@@ -1366,15 +1366,29 @@ class ApplicationHelperTest < Redmine::HelperTest
   end
 
   def test_headings_with_special_chars
-    # This test makes sure that the generated anchor names match the expected
-    # ones even if the heading text contains unconventional characters
-    raw = 'h1. Some heading related to version 0.5'
-    anchor = sanitize_anchor_name("Some-heading-related-to-version-0.5")
-    expected =
-      %|<a name="#{anchor}"></a>\n<h1 >Some heading related to version 0.5| +
-        %|<a href="##{anchor}" class="wiki-anchor">&para;</a></h1>|
-    with_settings :text_formatting => 'textile' do
-      assert_equal expected, textilizable(raw)
+    # Each value is [expected anchor name, expected HTML-escaped TOC text].
+    headings = {
+      'Some heading related to version 0.5' =>
+        ['Some-heading-related-to-version-05', 'Some heading related to version 0.5'],
+      "Bob's guide" => ['Bobs-guide', 'Bob&#39;s guide'],
+      'The "quoted" guide' => ['The-quoted-guide', 'The &quot;quoted&quot; guide'],
+      "*Bob's* & B" => ['Bobs-amp-B', 'Bob&#39;s &amp; B'],
+      '&lt;img src=x onerror=alert(1)&gt;' =>
+        ['ltimg-srcx-onerroralert1gt', '&lt;img src=x onerror=alert(1)&gt;']
+    }
+
+    {'textile' => 'h1.', 'common_mark' => '#'}.each do |format, prefix|
+      with_settings :text_formatting => format do
+        headings.each do |heading, (anchor, escaped_heading)|
+          raw = "{{toc}}\n\n#{prefix} #{heading}\n\n[[##{anchor}|Wiki link]]"
+          html = textilizable(raw)
+
+          assert_select_in html, 'a[name=?]', anchor, :count => 1
+          assert_select_in html, 'h1 a.wiki-anchor[href=?]', "##{anchor}", :count => 1
+          assert_include %(<a href="##{anchor}">#{escaped_heading}</a>), html
+          assert_select_in html, 'a.wiki-page[href=?]', "##{anchor}", :text => 'Wiki link'
+        end
+      end
     end
   end
 
@@ -1386,6 +1400,22 @@ class ApplicationHelperTest < Redmine::HelperTest
         %|<a href="#Page_Title_Some-heading" class="wiki-anchor">&para;</a></h1>|
     with_settings :text_formatting => 'textile' do
       assert_equal expected, textilizable(content, :text, :wiki_links => :anchor)
+    end
+  end
+
+  def test_headings_in_html_export_of_all_wiki_pages_should_escape_page_title_in_anchors
+    title = 'x"onmouseover="alert(1)"'
+    page = WikiPage.new(:title => title, :wiki_id => 1)
+    content = WikiContent.new(:text => "{{toc}}\n\nh1. Heading", :page => page)
+    @project = Project.find(1)
+    with_settings :text_formatting => 'textile' do
+      html = Nokogiri::HTML5.fragment(textilizable(content, :text, :wiki_links => :anchor))
+      assert_empty html.css('[onmouseover]')
+      assert_equal 'X"onmouseover="alert(1)"_Heading', html.at_css('a[name]')['name']
+      assert_equal ['#X"onmouseover="alert(1)"_Heading'] * 2, html.css('ul.toc a, a.wiki-anchor').pluck('href')
+
+      link = Nokogiri::HTML5.fragment(textilizable("[[#{title}#Heading]]", :wiki_links => :anchor))
+      assert_equal '#X"onmouseover="alert(1)"_Heading', link.at_css('a')['href']
     end
   end
 
@@ -1771,6 +1801,26 @@ class ApplicationHelperTest < Redmine::HelperTest
 
       section, _hash = Redmine::WikiFormatting.formatter.new(raw).get_section(4)
       assert section.start_with?('## Section C')
+    end
+  end
+
+  def test_section_edit_links_should_not_restore_hidden_macro_output_elsewhere
+    raw = "{{include(Included_page)}}\n\n!{{hello_world(\x000\x00)}}\n"
+    @project = Project.find(1)
+    with_settings :text_formatting => 'common_mark' do
+      page = WikiPage.new(:wiki => Wiki.find(1), :title => 'Included_page')
+      page.content = WikiContent.new(:text => "Included text\n", :author => User.find(1))
+      page.save!
+
+      result =
+        textilizable(
+          raw,
+          :edit_section_links =>
+            {:controller => 'wiki', :action => 'edit',
+            :project_id => '1', :id => 'Test'}
+        )
+
+      assert_equal 1, result.scan('Included text').size
     end
   end
 
@@ -2421,6 +2471,27 @@ class ApplicationHelperTest < Redmine::HelperTest
     assert_equal '', result
   end
 
+  def test_wiki_textarea_stimulus_attributes
+    with_settings :text_formatting => 'textile' do
+      expected = {
+        controller: "list-autofill selection-indent table-paste",
+        action: "beforeinput->list-autofill#handleBeforeInput keydown.tab->selection-indent#run " \
+                "keydown.shift+tab->selection-indent#run paste->table-paste#handlePaste",
+        list_autofill_text_formatting_param: "textile",
+        selection_indent_text_formatting_param: "textile",
+        table_paste_text_formatting_param: "textile"
+      }
+
+      assert_equal expected, wiki_textarea_stimulus_attributes
+    end
+  end
+
+  def test_wiki_textarea_stimulus_attributes_with_blank_text_formatting
+    with_settings :text_formatting => '' do
+      assert_equal({}, wiki_textarea_stimulus_attributes)
+    end
+  end
+
   private
 
   def wiki_links_with_special_characters
@@ -2450,24 +2521,5 @@ class ApplicationHelperTest < Redmine::HelperTest
                   "/projects/ecookbook/wiki/%5Bfoo%5DIncluding_%5Bsquare_brackets%5D_in_wiki_title",
                   :class => "wiki-page new"),
     }
-  end
-
-  def test_wiki_textarea_stimulus_attributes
-    with_settings :text_formatting => 'textile' do
-      expected = {
-        controller: "list-autofill table-paste",
-        action: "beforeinput->list-autofill#handleBeforeInput paste->table-paste#handlePaste",
-        list_autofill_text_formatting_param: "textile",
-        table_paste_text_formatting_param: "textile"
-      }
-
-      assert_equal expected, wiki_textarea_stimulus_attributes
-    end
-  end
-
-  def test_wiki_textarea_stimulus_attributes_with_blank_text_formatting
-    with_settings :text_formatting => '' do
-      assert_equal({}, wiki_textarea_stimulus_attributes)
-    end
   end
 end

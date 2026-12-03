@@ -182,6 +182,22 @@ class IssueImportTest < ActiveSupport::TestCase
     assert one_two_one.relations.any? {|r| r.other_issue(one_two_one) == one_two}
   end
 
+  def test_should_not_create_relations_to_issues_the_user_cannot_see
+    Role.find(1).update!(:issues_visibility => 'default')
+    hidden = Issue.find(12)
+    hidden.update_column :is_private, true
+    assert_not hidden.visible?(User.find(2))
+
+    import = generate_import_with_mapping('import_issues_with_relations_by_id.csv')
+    import.settings['mapping'] = {'project_id' => '1', 'tracker' => 'value:1', 'subject' => '0', 'relation_relates' => '1'}
+    import.save!
+
+    to_hidden, to_visible = new_records(Issue, 2) {import.run}
+    assert_empty to_hidden.relations
+    assert_empty hidden.reload.relations
+    assert_equal [Issue.find(2)], to_visible.relations.map {|r| r.other_issue(to_visible)}
+  end
+
   def test_delayed_relation
     import = generate_import_with_mapping('import_subtasks.csv')
     import.settings['mapping'] = {'project_id' => '1', 'tracker' => '1', 'subject' => '2', 'relation_precedes' => '5'}
@@ -330,6 +346,17 @@ class IssueImportTest < ActiveSupport::TestCase
   end
 
   def test_is_private_should_be_set_based_on_user_locale
+    import = generate_import_with_mapping
+    import.mapping['is_private'] = '6'
+    import.save!
+
+    issues = new_records(Issue, 3) {import.run}
+    assert_equal [false, true, false], issues.map(&:is_private)
+  end
+
+  def test_is_private_column_should_override_tracker_private_by_default_setting
+    Tracker.update_all(:private_by_default => true)
+    Role.find(1).add_permission! :set_issues_private
     import = generate_import_with_mapping
     import.mapping['is_private'] = '6'
     import.save!
